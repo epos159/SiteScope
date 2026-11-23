@@ -119,7 +119,7 @@ async function createCheckoutSession(decoded) {
     allow_promotion_codes: true,
     metadata: { firebaseUid: decoded.uid },
     subscription_data: { metadata: { firebaseUid: decoded.uid } },
-    ...(automaticTax ? { automatic_tax: { enabled: true } } : {}),
+    automatic_tax: { enabled: true },
   });
   return session.url;
 }
