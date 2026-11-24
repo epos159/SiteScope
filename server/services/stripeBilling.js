@@ -117,6 +117,7 @@ async function createCheckoutSession(decoded) {
     billing_address_collection: 'required',
     customer_update: { address: 'auto' },
     allow_promotion_codes: true,
+    consent_collection: { terms_of_service: 'required' },
     metadata: { firebaseUid: decoded.uid },
     subscription_data: { metadata: { firebaseUid: decoded.uid } },
     automatic_tax: { enabled: true },
