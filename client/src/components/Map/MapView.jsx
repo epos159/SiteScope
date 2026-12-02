@@ -78,17 +78,19 @@ const floodStyle = feature => {
   };
 };
 
+// Greens only — blues belong to FEMA flood zones, and lakefront sites show both.
 const WETLAND_COLORS = {
   'Freshwater Emergent Wetland': '#10b981',
   'Freshwater Forested/Shrub Wetland': '#065f46',
-  'Estuarine and Marine Wetland': '#0d9488',
-  'Riverine': '#2563eb',
-  'Lake': '#3b82f6',
+  'Estuarine and Marine Wetland': '#059669',
+  'Riverine': '#34d399',
+  'Lake': '#34d399',
+  'Freshwater Pond': '#34d399',
 };
 
 const wetlandStyle = feature => {
   const type = feature?.properties?.WETLAND_TYPE || '';
-  const color = WETLAND_COLORS[type] || '#14b8a6';
+  const color = WETLAND_COLORS[type] || '#10b981';
   if (feature?.properties?.RELATION === 'adjacent') {
     return { color, weight: 2, dashArray: '6 4', fillColor: color, fillOpacity: 0.2 };
   }
