@@ -46,7 +46,7 @@ const LAYER_CONFIG = [
   },
 ];
 
-export default function LayerControl({ layers, onToggle, onBasemap }) {
+export default function LayerControl({ layers, onToggle, onBasemap, layerNotes = {} }) {
   const [collapsed, setCollapsed] = useState(false);
 
   return (
@@ -102,6 +102,9 @@ export default function LayerControl({ layers, onToggle, onBasemap }) {
                 <span className="layer-control-text">
                   <span className="layer-control-name">{layer.label}</span>
                   <span className="layer-control-desc">{layer.description}</span>
+                  {layers[layer.id] && layerNotes[layer.id] && (
+                    <span className="layer-control-note">{layerNotes[layer.id]}</span>
+                  )}
                 </span>
               </label>
             </li>

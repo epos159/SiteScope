@@ -19,6 +19,14 @@ const LIMIT_ERRORS = new Set(['free_limit', 'subscription_required']);
 
 const INITIAL_BILLING = { configured: false, enforced: false, active: false, freeRemaining: null };
 
+function getWetlandStatus({ wetlands, status, parcel }) {
+  if (!parcel && status !== 'loading') return null;
+  if (!wetlands) return status === 'loading' ? 'Loading…' : null;
+  if (wetlands.error) return 'Unavailable — search again to retry';
+  if (!wetlands.present) return 'None mapped on this parcel';
+  return null;
+}
+
 export default function App() {
   const { state, search, searchByCoords, cancelSearch, retryLayer } = useSiteData();
   const { isAuthConfigured, user, sessionUid } = useAuth();
@@ -274,6 +282,7 @@ export default function App() {
           neighborFeatures={state.parcel?.neighbors}
           floodFeatures={state.flood?.features}
           wetlandFeatures={state.wetlands?.features}
+          wetlandStatus={getWetlandStatus(state)}
           status={state.status}
           onNeighborClick={handleParcelClick}
           onParcelClick={handleParcelClick}

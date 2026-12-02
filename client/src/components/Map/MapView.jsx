@@ -182,6 +182,7 @@ export default function MapView({
   neighborFeatures,
   floodFeatures,
   wetlandFeatures,
+  wetlandStatus,
   status,
   onNeighborClick,
   onParcelClick,
@@ -346,6 +347,7 @@ export default function MapView({
         hasParcel={!!parcelFeature}
         hasFlood={!!floodGeoJSON}
         hasWetlands={!!wetlandGeoJSON}
+        layerNotes={{ wetlands: wetlandStatus }}
       />
     </div>
   );

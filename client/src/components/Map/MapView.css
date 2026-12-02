@@ -162,6 +162,13 @@
   white-space: nowrap;
 }
 
+.layer-control-note {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: #b45309;
+  white-space: nowrap;
+}
+
 /* Collapsed state */
 .layer-control--collapsed {
   min-width: 0;

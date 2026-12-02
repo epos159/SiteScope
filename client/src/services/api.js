@@ -157,7 +157,7 @@ export async function getWetlands(lat, lng, geometry, options = {}) {
   if (geometry) params.geometry = JSON.stringify(geometry);
   const { data } = await axios.get(`${BASE}/wetlands`, withSignal(await authConfig({
     params,
-    timeout: 18000,
+    timeout: 45000,
     ...options,
   })));
   return data;

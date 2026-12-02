@@ -94,20 +94,44 @@ function summarizeFeatures(features) {
   };
 }
 
+// Like FEMA, the USGS service sometimes drops connections from Render within a
+// second. Retry those quickly; a genuinely slow response gets the full timeout
+// once so the request finishes inside the client's 45 s limit.
+const NWI_RETRY_DELAYS_MS = [750, 1500];
+const NWI_TIMEOUT_MS = 25000;
+
+function isQuickConnectionFailure(err) {
+  if (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT') return false;
+  return !err.response || err.response.status >= 500;
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// POST keeps detailed parcel polygons out of the URL, which has a length limit.
 async function queryNwi(params) {
-  const response = await axios.get(NWI_ENDPOINT, {
-    params: {
-      spatialRel: 'esriSpatialRelIntersects',
-      outFields: '*',
-      returnGeometry: true,
-      f: 'geojson',
-      outSR: 4326,
-      resultRecordCount: 50,
-      ...params,
-    },
-    timeout: 25000,
+  const body = new URLSearchParams({
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: '*',
+    returnGeometry: 'true',
+    f: 'geojson',
+    outSR: '4326',
+    resultRecordCount: '50',
+    ...Object.fromEntries(Object.entries(params).map(([key, value]) => [key, String(value)])),
   });
-  return response.data;
+
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const response = await axios.post(NWI_ENDPOINT, body.toString(), {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        timeout: NWI_TIMEOUT_MS,
+      });
+      return response.data;
+    } catch (err) {
+      if (attempt >= NWI_RETRY_DELAYS_MS.length || !isQuickConnectionFailure(err)) throw err;
+      console.warn(`[wetlands] NWI attempt ${attempt + 1} failed (${err.code || err.response?.status}), retrying`);
+      await sleep(NWI_RETRY_DELAYS_MS[attempt]);
+    }
+  }
 }
 
 router.get('/', async (req, res) => {
@@ -158,7 +182,7 @@ router.get('/', async (req, res) => {
 
     return res.json(summarizeFeatures(parcelFeatures));
   } catch (err) {
-    console.error('[wetlands] error:', err.message);
+    console.error('[wetlands] error:', err.code || err.response?.status, err.message);
     return res.json({
       error: true,
       message: 'National Wetlands Inventory data could not be retrieved.',
