@@ -89,6 +89,9 @@ const WETLAND_COLORS = {
 const wetlandStyle = feature => {
   const type = feature?.properties?.WETLAND_TYPE || '';
   const color = WETLAND_COLORS[type] || '#14b8a6';
+  if (feature?.properties?.RELATION === 'adjacent') {
+    return { color, weight: 2, dashArray: '6 4', fillColor: color, fillOpacity: 0.2 };
+  }
   return { color, weight: 1, fillColor: color, fillOpacity: 0.45 };
 };
 

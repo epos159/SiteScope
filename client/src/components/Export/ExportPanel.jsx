@@ -103,7 +103,13 @@ function buildReportRows({ location, parcel, flood, soil, elevation, wetlands })
       ['Feature Count', wetlands.count],
       ['Types', (wetlands.types || []).join('; ')],
       ['Total Acres', wetlands.totalAcres],
-    ]);
+      wetlands.parcelChecked && [
+        `Within ${wetlands.adjacentFt ?? 100} ft of Parcel`,
+        wetlands.adjacent?.length
+          ? wetlands.adjacent.map(w => `${w.type || 'Wetland'} (~${w.distanceFt} ft)`).join('; ')
+          : 'None',
+      ],
+    ].filter(Boolean));
   }
 
   return sections;

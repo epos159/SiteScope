@@ -251,39 +251,110 @@ function bboxToWebMercatorEnvelope(bbox, bufferDeg = 0) {
   };
 }
 
-function collectExteriorRings(geometry) {
+function polygonParts(geometry) {
   if (!geometry) return [];
-  if (geometry.type === 'Polygon') return [geometry.coordinates[0]];
-  if (geometry.type === 'MultiPolygon') return geometry.coordinates.map(poly => poly[0]);
+  if (geometry.type === 'Polygon') return [geometry.coordinates];
+  if (geometry.type === 'MultiPolygon') return geometry.coordinates;
   return [];
 }
 
+const METERS_PER_DEG_LAT = 110540;
+
+/** Project polygon parts to local planar meters — accurate at parcel scale. */
+function projectParts(parts, originLat) {
+  const metersPerDegLng = 111320 * Math.cos((originLat * Math.PI) / 180);
+  return parts.map(rings =>
+    rings.map(ring => ring.map(([lng, lat]) => [lng * metersPerDegLng, lat * METERS_PER_DEG_LAT]))
+  );
+}
+
+function ringContains(ring, [x, y]) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Inside the exterior ring and outside every hole (e.g. islands in a lake). */
+function partsContain(parts, point) {
+  return parts.some(([outer, ...holes]) =>
+    ringContains(outer, point) && !holes.some(hole => ringContains(hole, point))
+  );
+}
+
+function orientation([ax, ay], [bx, by], [cx, cy]) {
+  const value = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  return Math.abs(value) < 1e-9 ? 0 : Math.sign(value);
+}
+
+function withinBox([ax, ay], [bx, by], [px, py]) {
+  return Math.min(ax, bx) <= px && px <= Math.max(ax, bx)
+    && Math.min(ay, by) <= py && py <= Math.max(ay, by);
+}
+
+function segmentsCross(a, b, c, d) {
+  const o1 = orientation(a, b, c);
+  const o2 = orientation(a, b, d);
+  const o3 = orientation(c, d, a);
+  const o4 = orientation(c, d, b);
+  if (o1 !== o2 && o3 !== o4) return true;
+  return (o1 === 0 && withinBox(a, b, c))
+    || (o2 === 0 && withinBox(a, b, d))
+    || (o3 === 0 && withinBox(c, d, a))
+    || (o4 === 0 && withinBox(c, d, b));
+}
+
+function pointSegmentDistance([px, py], [ax, ay], [bx, by]) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSq = dx * dx + dy * dy;
+  const t = lengthSq ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSq)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function segmentsOf(parts) {
+  const segments = [];
+  for (const rings of parts) {
+    for (const ring of rings) {
+      for (let i = 1; i < ring.length; i++) segments.push([ring[i - 1], ring[i]]);
+    }
+  }
+  return segments;
+}
+
 /**
- * Approximate polygon intersection test for screening map overlays.
+ * Shortest distance in meters between two GeoJSON Polygon/MultiPolygon
+ * geometries; 0 when they overlap or touch.
  */
-function geometriesIntersect(geomA, geomB) {
-  const ringsA = collectExteriorRings(geomA);
-  const ringsB = collectExteriorRings(geomB);
-  if (!ringsA.length || !ringsB.length) return false;
+function polygonDistanceMeters(geomA, geomB) {
+  const rawA = polygonParts(geomA);
+  const rawB = polygonParts(geomB);
+  const originLat = rawB[0]?.[0]?.[0]?.[1] ?? rawA[0]?.[0]?.[0]?.[1];
+  if (originLat == null || !rawA.length) return Infinity;
 
-  for (const ring of ringsA) {
-    for (const [lng, lat] of ring) {
-      if (pointInPolygon(lat, lng, geomB)) return true;
+  const partsA = projectParts(rawA, originLat);
+  const partsB = projectParts(rawB, originLat);
+  const segmentsA = segmentsOf(partsA);
+  const segmentsB = segmentsOf(partsB);
+
+  if (partsA.some(rings => partsContain(partsB, rings[0][0]))) return 0;
+  if (partsB.some(rings => partsContain(partsA, rings[0][0]))) return 0;
+
+  let best = Infinity;
+  for (const [a1, a2] of segmentsA) {
+    for (const [b1, b2] of segmentsB) {
+      if (segmentsCross(a1, a2, b1, b2)) return 0;
+      best = Math.min(
+        best,
+        pointSegmentDistance(a1, b1, b2),
+        pointSegmentDistance(b1, a1, a2)
+      );
     }
   }
-
-  for (const ring of ringsB) {
-    for (const [lng, lat] of ring) {
-      if (pointInPolygon(lat, lng, geomA)) return true;
-    }
-  }
-
-  const centroidA = getGeometryCentroid(geomA);
-  const centroidB = getGeometryCentroid(geomB);
-  if (centroidA && pointInPolygon(centroidA.lat, centroidA.lng, geomB)) return true;
-  if (centroidB && pointInPolygon(centroidB.lat, centroidB.lng, geomA)) return true;
-
-  return false;
+  return best;
 }
 
 module.exports = {
@@ -299,5 +370,5 @@ module.exports = {
   bboxToWebMercatorEnvelope,
   bboxToWkt,
   latLngToWebMercator,
-  geometriesIntersect,
+  polygonDistanceMeters,
 };

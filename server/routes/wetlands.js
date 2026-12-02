@@ -3,9 +3,8 @@ const axios = require('axios');
 const {
   getBoundingBox,
   latLngToWebMercator,
-  geojsonToWebMercatorPolygon,
   bboxToWebMercatorEnvelope,
-  geometriesIntersect,
+  polygonDistanceMeters,
 } = require('../utils/geoUtils');
 
 const router = express.Router();
@@ -13,7 +12,11 @@ const router = express.Router();
 const NWI_ENDPOINT =
   'https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/rest/services/Wetlands/MapServer/0/query';
 
-const PARCEL_BUFFER_DEG = 0.0005;
+// Shoreline lots often stop at the water's edge while the NWI outline sits a
+// few feet out, so features within this distance are reported as adjacent.
+const ADJACENT_FT = 100;
+const FEET_PER_METER = 3.28084;
+const METERS_PER_DEG_LNG_AT_EQUATOR = 111320;
 const POINT_BUFFER_METERS = 200;
 
 function normalizeWetlandFeature(feature) {
@@ -35,29 +38,17 @@ function normalizeWetlandFeature(feature) {
  * paints across unrelated parcels — parcel-scoped queries avoid that.
  */
 function buildNwiQuery(lat, lng, parsedGeometry) {
+  // USGS rejects server-side buffers on some parcel polygons (400), so query a
+  // padded bounding box and apply the exact 100 ft cutoff locally.
   if (parsedGeometry) {
-    const polygon = geojsonToWebMercatorPolygon(parsedGeometry);
-    if (polygon) {
-      return {
-        geometry: JSON.stringify(polygon),
-        geometryType: 'esriGeometryPolygon',
-        inSR: 3857,
-      };
-    }
-
-    try {
-      const envelope = bboxToWebMercatorEnvelope(
-        getBoundingBox(parsedGeometry),
-        PARCEL_BUFFER_DEG
-      );
-      return {
-        geometry: JSON.stringify(envelope),
-        geometryType: 'esriGeometryEnvelope',
-        inSR: 3857,
-      };
-    } catch {
-      // Fall through to buffered point query.
-    }
+    const bbox = getBoundingBox(parsedGeometry);
+    const metersPerDegLng = METERS_PER_DEG_LNG_AT_EQUATOR * Math.cos((bbox.maxLat * Math.PI) / 180);
+    const padDeg = (ADJACENT_FT / FEET_PER_METER / metersPerDegLng) * 1.1;
+    return {
+      geometry: JSON.stringify(bboxToWebMercatorEnvelope(bbox, padDeg)),
+      geometryType: 'esriGeometryEnvelope',
+      inSR: 3857,
+    };
   }
 
   const merc = latLngToWebMercator(lat, lng);
@@ -70,26 +61,55 @@ function buildNwiQuery(lat, lng, parsedGeometry) {
   };
 }
 
-function filterToParcel(features, parsedGeometry) {
+/** Tag each feature as on the parcel or adjacent, dropping anything past ADJACENT_FT. */
+function classifyByParcel(features, parsedGeometry) {
   if (!parsedGeometry) return features;
-  return features.filter(
-    feature => feature.geometry && geometriesIntersect(feature.geometry, parsedGeometry)
-  );
+
+  return features
+    .map(feature => {
+      if (!feature.geometry) return null;
+      const distanceFt = Math.round(
+        polygonDistanceMeters(feature.geometry, parsedGeometry) * FEET_PER_METER
+      );
+      if (!(distanceFt <= ADJACENT_FT)) return null;
+      return {
+        ...feature,
+        properties: {
+          ...feature.properties,
+          RELATION: distanceFt === 0 ? 'on_parcel' : 'adjacent',
+          DISTANCE_FT: distanceFt,
+        },
+      };
+    })
+    .filter(Boolean);
 }
 
-function summarizeFeatures(features) {
-  const types = [...new Set(features.map(f => f.properties?.WETLAND_TYPE).filter(Boolean))];
-  const totalAcres = features.reduce((sum, feature) => {
+function summarizeFeatures(features, parcelChecked) {
+  const onParcel = parcelChecked
+    ? features.filter(f => f.properties.RELATION === 'on_parcel')
+    : features;
+  const adjacent = parcelChecked
+    ? features
+      .filter(f => f.properties.RELATION === 'adjacent')
+      .map(f => ({ type: f.properties.WETLAND_TYPE, distanceFt: f.properties.DISTANCE_FT }))
+      .sort((a, b) => a.distanceFt - b.distanceFt)
+    : [];
+
+  const types = [...new Set(onParcel.map(f => f.properties?.WETLAND_TYPE).filter(Boolean))];
+  const totalAcres = onParcel.reduce((sum, feature) => {
     const acres = feature.properties?.ACRES ? parseFloat(feature.properties.ACRES) : 0;
     return sum + (Number.isNaN(acres) ? 0 : acres);
   }, 0);
 
   return {
     features,
-    count: features.length,
+    count: onParcel.length,
     types,
     totalAcres: parseFloat(totalAcres.toFixed(2)),
-    present: features.length > 0,
+    present: onParcel.length > 0,
+    adjacent,
+    adjacentFt: ADJACENT_FT,
+    parcelChecked,
     source: 'National Wetlands Inventory',
   };
 }
@@ -152,6 +172,8 @@ router.get('/', async (req, res) => {
       parsedGeometry = null;
     }
   }
+  if (!['Polygon', 'MultiPolygon'].includes(parsedGeometry?.type)) parsedGeometry = null;
+  const parcelChecked = Boolean(parsedGeometry);
 
   try {
     const data = await queryNwi(buildNwiQuery(latF, lngF, parsedGeometry));
@@ -167,20 +189,10 @@ router.get('/', async (req, res) => {
       });
     }
 
-    if (!data.features || data.features.length === 0) {
-      return res.json({
-        features: [],
-        count: 0,
-        types: [],
-        present: false,
-        source: 'National Wetlands Inventory',
-      });
-    }
+    const normalized = (data.features || []).map(normalizeWetlandFeature);
+    const classified = classifyByParcel(normalized, parsedGeometry);
 
-    const normalized = data.features.map(normalizeWetlandFeature);
-    const parcelFeatures = filterToParcel(normalized, parsedGeometry);
-
-    return res.json(summarizeFeatures(parcelFeatures));
+    return res.json(summarizeFeatures(classified, parcelChecked));
   } catch (err) {
     console.error('[wetlands] error:', err.code || err.response?.status, err.message);
     return res.json({
