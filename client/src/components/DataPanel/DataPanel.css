@@ -343,6 +343,11 @@
   border: 1px solid #a7f3d0;
 }
 
+.flood-zone-banner.partial {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+}
+
 .flood-zone-code {
   font-size: var(--font-size-2xl);
   font-weight: 800;
@@ -352,6 +357,7 @@
 
 .flood-zone-banner.sfha .flood-zone-code { color: var(--color-error); }
 .flood-zone-banner.no-sfha .flood-zone-code { color: var(--color-success); }
+.flood-zone-banner.partial .flood-zone-code { color: #b45309; }
 
 .flood-zone-desc {
   font-size: var(--font-size-sm);

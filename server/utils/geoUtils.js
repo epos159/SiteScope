@@ -29,13 +29,19 @@ function geojsonToWkt(geometry) {
  * Returns { minLng, minLat, maxLng, maxLat }
  */
 function getBoundingBox(geometry) {
-  const lngs = [];
-  const lats = [];
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
 
+  // Track extremes in a loop: spreading every vertex into Math.min/max overflows
+  // the call stack on large polygons such as river-length flood zones.
   function collect(coords) {
     if (typeof coords[0] === 'number') {
-      lngs.push(coords[0]);
-      lats.push(coords[1]);
+      if (coords[0] < minLng) minLng = coords[0];
+      if (coords[0] > maxLng) maxLng = coords[0];
+      if (coords[1] < minLat) minLat = coords[1];
+      if (coords[1] > maxLat) maxLat = coords[1];
     } else {
       coords.forEach(collect);
     }
@@ -43,12 +49,7 @@ function getBoundingBox(geometry) {
 
   collect(geometry.coordinates);
 
-  return {
-    minLng: Math.min(...lngs),
-    maxLng: Math.max(...lngs),
-    minLat: Math.min(...lats),
-    maxLat: Math.max(...lats),
-  };
+  return { minLng, maxLng, minLat, maxLat };
 }
 
 /**
@@ -357,7 +358,50 @@ function polygonDistanceMeters(geomA, geomB) {
   return best;
 }
 
+/** True when a lng/lat point is inside a Polygon/MultiPolygon, honoring holes. */
+function polygonContainsPoint(geometry, lng, lat) {
+  return partsContain(polygonParts(geometry), [lng, lat]);
+}
+
+/**
+ * Turn Esri polygon rings into GeoJSON. Esri uses clockwise outer rings and
+ * counter-clockwise holes, and one feature can hold several outer rings, so
+ * rings can't just be treated as "first is outer, rest are holes".
+ */
+function esriRingsToGeometry(rings) {
+  if (!rings?.length) return null;
+
+  const isClockwise = ring => {
+    let sum = 0;
+    for (let i = 1; i < ring.length; i++) {
+      sum += (ring[i][0] - ring[i - 1][0]) * (ring[i][1] + ring[i - 1][1]);
+    }
+    return sum > 0;
+  };
+
+  const polygons = [];
+  const holes = [];
+  for (const ring of rings) {
+    if (ring.length < 4) continue;
+    if (isClockwise(ring)) polygons.push([ring]);
+    else holes.push(ring);
+  }
+
+  for (const hole of holes) {
+    const owner = polygons.find(poly => ringContains(poly[0], hole[0]));
+    if (owner) owner.push(hole);
+    else polygons.push([hole]);
+  }
+
+  if (!polygons.length) return null;
+  return polygons.length === 1
+    ? { type: 'Polygon', coordinates: polygons[0] }
+    : { type: 'MultiPolygon', coordinates: polygons };
+}
+
 module.exports = {
+  polygonContainsPoint,
+  esriRingsToGeometry,
   geojsonToWkt,
   geojsonToEsriPolygon,
   geojsonToWebMercatorPolygon,

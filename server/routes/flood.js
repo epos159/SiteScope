@@ -1,6 +1,12 @@
 const express = require('express');
 const axios = require('axios');
-const { getBoundingBox, bboxToEsriEnvelope, pointInPolygon } = require('../utils/geoUtils');
+const {
+  getBoundingBox,
+  bboxToEsriEnvelope,
+  esriRingsToGeometry,
+  polygonContainsPoint,
+  polygonDistanceMeters,
+} = require('../utils/geoUtils');
 
 const router = express.Router();
 
@@ -107,22 +113,113 @@ async function queryFema(envelopeJson, returnGeometry) {
   }
 }
 
+// Highest risk first. Unmapped or unrecognized zones rank with D (undetermined),
+// so they never read as safer than a known zone.
+const RISK_ORDER = ['VE', 'V', 'AE', 'AO', 'AH', 'A', 'AR', 'A99', 'D', 'X'];
+const SFHA_ZONES = new Set(['A', 'AE', 'AH', 'AO', 'AR', 'A99', 'V', 'VE']);
+
+function riskRank(zone) {
+  const index = RISK_ORDER.indexOf(zone);
+  return index === -1 ? RISK_ORDER.indexOf('D') : index;
+}
+
+function isSfha(attrs) {
+  return attrs?.SFHA_TF === 'T' || SFHA_ZONES.has(attrs?.FLD_ZONE);
+}
+
+function boxesOverlap(a, b) {
+  return a.minLng <= b.maxLng && a.maxLng >= b.minLng
+    && a.minLat <= b.maxLat && a.maxLat >= b.minLat;
+}
+
+// Esri polygons into analysis records: attributes plus GeoJSON geometry and bbox.
+function toRecord(feature) {
+  const geometry = esriRingsToGeometry(feature.geometry?.rings);
+  return {
+    attrs: feature.attributes || {},
+    geometry,
+    bbox: geometry ? getBoundingBox(geometry) : null,
+  };
+}
+
+const SFHA_SAMPLE_GRID = 80;
+
 /**
- * From the returned features, pick the primary zone for the data card.
- * Preference order: the polygon that contains the centroid > first SFHA zone > features[0].
+ * Share of the parcel inside any SFHA polygon, 0-1. Samples a grid of points
+ * across the parcel rather than clipping polygons — good to a few percent,
+ * which is plenty for a screening figure.
  */
-function pickPrimaryFeature(geojsonFeatures, lat, lng) {
-  if (!geojsonFeatures.length) return null;
+function sfhaShareOfParcel(sfhaRecords, parcelGeometry) {
+  const box = getBoundingBox(parcelGeometry);
+  const n = SFHA_SAMPLE_GRID;
+  let inside = 0;
+  let hits = 0;
 
-  const atCentroid = geojsonFeatures.find(
-    f => f.geometry && pointInPolygon(lat, lng, f.geometry)
-  );
-  if (atCentroid) return atCentroid;
+  for (let i = 0; i < n; i++) {
+    const lng = box.minLng + ((i + 0.5) / n) * (box.maxLng - box.minLng);
+    for (let j = 0; j < n; j++) {
+      const lat = box.minLat + ((j + 0.5) / n) * (box.maxLat - box.minLat);
+      if (!polygonContainsPoint(parcelGeometry, lng, lat)) continue;
+      inside += 1;
+      const inSfha = sfhaRecords.some(r =>
+        lng >= r.bbox.minLng && lng <= r.bbox.maxLng
+        && lat >= r.bbox.minLat && lat <= r.bbox.maxLat
+        && polygonContainsPoint(r.geometry, lng, lat)
+      );
+      if (inSfha) hits += 1;
+    }
+  }
 
-  const sfha = geojsonFeatures.find(f => f.properties?.SFHA_TF === 'T');
-  if (sfha) return sfha;
+  return inside ? { share: hits / inside, hits } : null;
+}
 
-  return geojsonFeatures[0];
+const byRisk = (a, b) => riskRank(a.attrs.FLD_ZONE) - riskRank(b.attrs.FLD_ZONE);
+
+/**
+ * Decide what the card should say. Zones come from polygons that actually
+ * overlap the parcel — not just the zone under one point — so a lot that is
+ * mostly Zone X but partly Zone AE is never reported as clear.
+ *
+ * sfhaStatus: 'yes' (point is in an SFHA), 'partial' (SFHA elsewhere on the lot),
+ * 'undetermined' (zone D / unmapped / no usable geometry), or 'no'.
+ */
+function analyzeFlood(records, lat, lng, parcelGeometry) {
+  const usable = records.filter(r => r.geometry);
+  if (!usable.length) {
+    return { sfhaStatus: 'undetermined', pointRecord: null, headline: null, parcelZones: [], sfhaPercent: null };
+  }
+
+  const pointRecord = usable
+    .filter(r => polygonContainsPoint(r.geometry, lng, lat))
+    .sort(byRisk)[0] || null;
+
+  const parcelBox = parcelGeometry ? getBoundingBox(parcelGeometry) : null;
+  const onParcel = parcelGeometry
+    ? usable.filter(r =>
+      boxesOverlap(r.bbox, parcelBox)
+      && polygonDistanceMeters(r.geometry, parcelGeometry) === 0
+    )
+    : (pointRecord ? usable.filter(r => polygonContainsPoint(r.geometry, lng, lat)) : []);
+
+  const ranked = [...onParcel].sort(byRisk);
+  const sfhaRecords = ranked.filter(r => isSfha(r.attrs));
+  const parcelZones = [...new Set(ranked.map(r => r.attrs.FLD_ZONE).filter(Boolean))];
+  const headline = ranked[0] || null;
+
+  let sfhaStatus = 'no';
+  if (sfhaRecords.length) {
+    sfhaStatus = pointRecord && isSfha(pointRecord.attrs) ? 'yes' : 'partial';
+  } else if (ranked.some(r => r.attrs.FLD_ZONE !== 'X')) {
+    sfhaStatus = 'undetermined';
+  }
+
+  let sfhaPercent = null;
+  if (parcelGeometry && sfhaRecords.length) {
+    const sample = sfhaShareOfParcel(sfhaRecords, parcelGeometry);
+    if (sample) sfhaPercent = Math.round(sample.share * 100);
+  }
+
+  return { sfhaStatus, pointRecord, headline, parcelZones, sfhaPercent };
 }
 
 router.get('/', async (req, res) => {
@@ -166,8 +263,12 @@ router.get('/', async (req, res) => {
     if (!data.features || data.features.length === 0) {
       return res.json({
         zone: 'X',
+        headlineZone: 'X',
         description: 'Area of Minimal Flood Hazard — No FEMA flood hazard features found at this location.',
         sfha: false,
+        sfhaStatus: 'no',
+        allZones: [],
+        sfhaPercent: null,
         firmPanel: null,
         femaMapLink: mapLink,
         features: [],
@@ -182,26 +283,37 @@ router.get('/', async (req, res) => {
     // absence from the overlay correctly implies "outside the hazard area."
     const mapFeatures = geojsonFeatures.filter(f => f.properties?.SFHA_TF === 'T');
 
-    // Determine primary zone for the data card: prefer the polygon that actually
-    // contains the centroid so the card matches what the parcel sits in.
-    const primary = pickPrimaryFeature(geojsonFeatures, latF, lngF);
-    const attrs = primary?.properties || {};
-    const zone = attrs.FLD_ZONE || 'Unknown';
-    const sfha = attrs.SFHA_TF === 'T';
+    const analysis = analyzeFlood(
+      data.features.map(toRecord),
+      latF,
+      lngF,
+      ['Polygon', 'MultiPolygon'].includes(parsedGeometry?.type) ? parsedGeometry : null
+    );
+    const { sfhaStatus, pointRecord, headline, parcelZones, sfhaPercent } = analysis;
 
-    // Collect any additional hazard zones found in the parcel area.
-    const allZones = [...new Set(geojsonFeatures.map(f => f.properties?.FLD_ZONE).filter(Boolean))];
+    // The headline describes the highest-risk zone on the parcel; `zone` stays
+    // the zone under the query point (the parcel's center) for reference.
+    const headlineAttrs = headline?.attrs || {};
+    const headlineZone = headlineAttrs.FLD_ZONE || null;
+    const zone = pointRecord?.attrs.FLD_ZONE || null;
 
     return res.json({
       zone,
-      zoneSubtype: attrs.ZONE_SUBTY || null,
-      sfha,
-      staticBfe: normalizeBfe(attrs.STATIC_BFE),
-      lenUnit: attrs.LEN_UNIT || 'ft',
+      headlineZone: headlineZone || zone || (sfhaStatus === 'no' ? 'X' : 'Unknown'),
+      zoneSubtype: headlineAttrs.ZONE_SUBTY || null,
+      sfha: sfhaStatus === 'yes' || sfhaStatus === 'partial',
+      sfhaStatus,
+      sfhaPercent,
+      staticBfe: normalizeBfe(headlineAttrs.STATIC_BFE),
+      lenUnit: headlineAttrs.LEN_UNIT || 'ft',
       firmPanel: null,
       panelType: null,
-      description: ZONE_DESCRIPTIONS[zone] || attrs.ZONE_SUBTY || `Flood Zone ${zone}`,
-      allZones,
+      description: headlineZone
+        ? ZONE_DESCRIPTIONS[headlineZone] || headlineAttrs.ZONE_SUBTY || `Flood Zone ${headlineZone}`
+        : sfhaStatus === 'no'
+          ? 'Area of Minimal Flood Hazard — no FEMA flood hazard features found on this parcel.'
+          : 'Flood zone could not be determined for this parcel.',
+      allZones: parcelZones,
       femaMapLink: mapLink,
       features: mapFeatures,
       source: 'FEMA National Flood Hazard Layer',

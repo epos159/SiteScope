@@ -65,9 +65,17 @@ function buildReportRows({ location, parcel, flood, soil, elevation, wetlands })
 
   if (flood && !flood.error) {
     pushSection('Flood', [
-      ['Zone', flood.zone],
+      ['Highest-Risk Zone on Parcel', flood.headlineZone || flood.zone],
+      ['Zone at Parcel Center', flood.zone],
       ['Description', flood.description],
-      ['SFHA', flood.sfha ? 'Yes' : 'No'],
+      ['SFHA', { yes: 'Yes', partial: 'Partial', undetermined: 'Undetermined' }[flood.sfhaStatus]
+        ?? (flood.sfha ? 'Yes' : 'No')],
+      [
+        '% of Lot in SFHA',
+        flood.sfhaPercent != null && flood.sfha
+          ? (flood.sfhaPercent < 1 ? '<1%' : `~${flood.sfhaPercent}%`)
+          : null,
+      ],
       ['Zones on Parcel', flood.allZones?.length > 1 ? flood.allZones.join(', ') : null],
       ['Base Flood Elevation', flood.staticBfe != null ? `${flood.staticBfe} ${flood.lenUnit || 'ft'}` : null],
       ['FIRM Panel', flood.firmPanel],

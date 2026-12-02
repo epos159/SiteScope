@@ -102,7 +102,9 @@ export async function getParcels({ lat, lng, countyKey, address, parcelId }, opt
  * geometry: optional GeoJSON geometry object — when provided the server queries
  * the full parcel bbox so all flood zones on the lot are returned, not just the
  * zone at the geocoded centroid.
- * Returns { zone, description, sfha, allZones, firmPanel, femaMapLink, features, error? }
+ * Returns { zone (at parcel center), headlineZone (highest risk on parcel), sfhaStatus
+ * ('yes'|'partial'|'undetermined'|'no'), sfhaPercent, description, sfha, allZones,
+ * firmPanel, femaMapLink, features, error? }
  */
 export async function getFlood(lat, lng, geometry, options = {}) {
   const params = { lat, lng };
