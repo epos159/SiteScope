@@ -129,3 +129,18 @@
   color: var(--color-text-muted);
   margin-top: 2px;
 }
+
+/* Generated date and time shown at the top of Print report output. */
+.print-stamp {
+  display: none;
+}
+
+@media print {
+  body.print-report .print-stamp {
+    display: block;
+    font-family: Helvetica, Arial, sans-serif;
+    font-size: 10pt;
+    color: #1a2940;
+    margin: 0 0 10px;
+  }
+}

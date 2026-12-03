@@ -21,6 +21,14 @@ function formatDate() {
   });
 }
 
+/** Date and time the report was generated, in Pennsylvania time. */
+function formatStamp() {
+  return new Date().toLocaleString('en-US', {
+    year: 'numeric', month: 'long', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York', timeZoneName: 'short',
+  });
+}
+
 function safeFilename(address) {
   return address.replace(/[^a-z0-9]/gi, '_').slice(0, 40);
 }
@@ -136,7 +144,7 @@ function drawHeader(pdf, { address, date, pageW, margin }) {
   pdf.text(`Generated ${date}`, margin, 49);
 }
 
-function drawFooters(pdf, { pageW, pageH, margin, contentW }) {
+function drawFooters(pdf, { pageW, pageH, margin, contentW, stamp }) {
   const totalPages = pdf.internal.getNumberOfPages();
   const footerH = 52;
   for (let i = 1; i <= totalPages; i++) {
@@ -149,7 +157,7 @@ function drawFooters(pdf, { pageW, pageH, margin, contentW }) {
     const disclaimerLines = pdf.splitTextToSize(DISCLAIMER_FULL, contentW);
     pdf.text(disclaimerLines, margin, pageH - footerH + 12);
     pdf.setFontSize(8);
-    pdf.text('SiteScope by Posch Ventures — poschventures.com', margin, pageH - 10);
+    pdf.text(`SiteScope by Posch Ventures — poschventures.com · Generated ${stamp}`, margin, pageH - 10);
     pdf.text(`Page ${i} of ${totalPages}`, pageW - margin, pageH - 10, { align: 'right' });
   }
 }
@@ -224,6 +232,7 @@ async function exportPDF({
 }) {
   const { jsPDF } = await import('jspdf');
   const date = formatDate();
+  const stamp = formatStamp();
   const landscape = mode === 'map-first';
   const pdf = new jsPDF({
     orientation: landscape ? 'landscape' : 'portrait',
@@ -237,7 +246,7 @@ async function exportPDF({
   const contentW = pageW - margin * 2;
   const footerReserve = 60;
 
-  drawHeader(pdf, { address, date, pageW, margin });
+  drawHeader(pdf, { address, date: stamp, pageW, margin });
   let y = 68;
 
   // Map snapshot
@@ -272,7 +281,7 @@ async function exportPDF({
 
   const sections = buildReportRows({ location, parcel, flood, soil, elevation, wetlands });
   drawTextSections(pdf, sections, { startY: y, pageH, pageW, margin, contentW, footerReserve });
-  drawFooters(pdf, { pageW, pageH, margin, contentW });
+  drawFooters(pdf, { pageW, pageH, margin, contentW, stamp });
 
   const suffix = mode === 'map-first' ? 'MapFirst' : 'Compact';
   pdf.save(`SiteScope_${safeFilename(address)}_${suffix}_${date.replace(/\s/g, '-')}.pdf`);
@@ -312,9 +321,14 @@ function exportCSV({ location, parcel, flood, soil, elevation, wetlands }) {
 }
 
 function printReport() {
+  const stamp = document.createElement('div');
+  stamp.className = 'print-stamp';
+  stamp.textContent = `Generated ${formatStamp()}`;
+  document.body.insertBefore(stamp, document.body.firstChild);
   document.body.classList.add('print-report');
   const cleanup = () => {
     document.body.classList.remove('print-report');
+    stamp.remove();
     window.removeEventListener('afterprint', cleanup);
   };
   window.addEventListener('afterprint', cleanup);

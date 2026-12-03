@@ -4,8 +4,7 @@ export const DISCLAIMER_SHORT =
 
 /** Full disclaimer included on exported PDF reports. */
 export const DISCLAIMER_FULL = [
-  'DISCLAIMER: SiteScope displays publicly available data for preliminary site research only.',
-  'The data may be incomplete, outdated, or inaccurate. Posch Ventures does not create, maintain, or independently verify it.',
-  'Parcel boundaries, flood zones, soils, topography, and wetlands should be confirmed with county assessors, FEMA, licensed surveyors, and other official sources.',
-  'This tool does not provide engineering, surveying, legal, or permitting advice. Do not rely on SiteScope as the sole basis for design, construction, permitting, or real estate decisions.',
+  'DISCLAIMER: SiteScope presents data pulled directly from official public sources for preliminary site research.',
+  'It is not a survey, engineering study, or official determination, and it does not provide engineering, legal, or permitting advice.',
+  'Source data is maintained by each agency and can change. For design, permitting, purchase, or legal decisions, rely on official records and qualified professionals.',
 ].join(' ');
