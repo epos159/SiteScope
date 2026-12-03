@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { utmHeaders } from '../utils/attribution';
 
 const BASE = import.meta.env.VITE_API_URL || '/api';
 
@@ -76,6 +77,8 @@ export async function getParcels({ lat, lng, countyKey, address, parcelId }, opt
   if (parcelId) params.parcelId = parcelId;
   const request = async () => axios.get(`${BASE}/parcels`, withSignal(await authConfig({
     params,
+    // First-touch campaign values ride along so the server can credit the search.
+    headers: utmHeaders(),
     timeout: 45000,
     ...options,
   })));
@@ -210,6 +213,28 @@ export async function billingStatus(sessionId) {
     params: sessionId ? { session_id: sessionId } : undefined,
     timeout: 20000,
   }));
+  return data;
+}
+
+/**
+ * Tell the server a new account was just created, with the first-visit campaign.
+ * Takes the fresh ID token directly because it is sent right after sign-up.
+ * Best effort: a failure here must never get in the way of signing up.
+ */
+export async function reportSignup(token) {
+  try {
+    await axios.post(`${BASE}/stats/signup`, null, {
+      headers: { ...utmHeaders(), Authorization: `Bearer ${token}` },
+      timeout: 15000,
+    });
+  } catch {
+    // Stats only.
+  }
+}
+
+/** Admin only: search and signup totals for the last 7 and 30 days. */
+export async function getAdminStats() {
+  const { data } = await axios.get(`${BASE}/stats/summary`, await authConfig({ timeout: 30000 }));
   return data;
 }
 

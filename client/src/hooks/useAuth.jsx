@@ -3,6 +3,7 @@ import {
   EmailAuthProvider,
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
+  getAdditionalUserInfo,
   linkWithCredential,
   linkWithPopup,
   onIdTokenChanged,
@@ -13,11 +14,21 @@ import {
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import { auth, ensureSession, isAuthConfigured } from '../services/firebase';
+import { reportSignup } from '../services/api';
 
 const AuthContext = createContext(null);
 
 function trackEvent(name, params) {
   window.gtag?.('event', name, params);
+}
+
+/**
+ * Count a brand-new account for the signup stats. A forced token refresh makes
+ * sure the token carries the new login rather than the old anonymous one.
+ * Runs in the background and never blocks or breaks signing up.
+ */
+function reportNewAccount(user) {
+  user.getIdToken(true).then(reportSignup).catch(() => {});
 }
 
 /** A plain copy so React re-renders when an anonymous login is upgraded in place. */
@@ -54,9 +65,13 @@ export function AuthProvider({ children }) {
     const provider = new GoogleAuthProvider();
     const current = auth.currentUser;
     let user;
+    // Linking turns the anonymous visitor into a new account. Falling back to an
+    // existing Google account, or a plain popup sign-in for a known user, is not a signup.
+    let isNewAccount = false;
     if (current?.isAnonymous) {
       try {
         user = (await linkWithPopup(current, provider)).user;
+        isNewAccount = true;
       } catch (err) {
         const credential = err.code === 'auth/credential-already-in-use'
           ? GoogleAuthProvider.credentialFromError(err)
@@ -65,10 +80,13 @@ export function AuthProvider({ children }) {
         user = (await signInWithCredential(auth, credential)).user;
       }
     } else {
-      user = (await signInWithPopup(auth, provider)).user;
+      const result = await signInWithPopup(auth, provider);
+      user = result.user;
+      isNewAccount = Boolean(getAdditionalUserInfo(result)?.isNewUser);
     }
     refresh();
     trackEvent('login', { method: 'google' });
+    if (isNewAccount) reportNewAccount(user);
     return user;
   }, [refresh]);
 
@@ -86,6 +104,7 @@ export function AuthProvider({ children }) {
       : await createUserWithEmailAndPassword(auth, email, password);
     refresh();
     trackEvent('sign_up', { method: 'email' });
+    reportNewAccount(result.user);
     return result.user;
   }, [refresh]);
 

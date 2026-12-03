@@ -26,6 +26,14 @@ export default {
     if (pathname.startsWith('/__/auth/') || pathname.startsWith('/__/firebase/')) {
       return proxyToFirebase(request);
     }
-    return env.ASSETS.fetch(request);
+
+    const response = await env.ASSETS.fetch(request);
+
+    // /admin/* pages live inside the single-page app, so there is no file for
+    // them. Hand back the app shell and let it draw the page.
+    if (response.status === 404 && pathname.startsWith('/admin')) {
+      return env.ASSETS.fetch(new Request(new URL('/', request.url), request));
+    }
+    return response;
   },
 };

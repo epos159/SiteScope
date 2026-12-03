@@ -62,6 +62,7 @@ function requireResearch(kind) {
     } catch (err) {
       return sendAccessError(res, err);
     }
+    req.access = ctx;
     if (ctx.open || ctx.unlimited) return next();
 
     const point = pointFrom(req.query);
