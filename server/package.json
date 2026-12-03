@@ -11,12 +11,13 @@
     "dev": "node --watch index.js"
   },
   "dependencies": {
+    "@google-cloud/firestore": "^9.4.1",
     "axios": "^1.7.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "express-rate-limit": "^8.7.1",
-    "firebase-admin": "^14.5.0",
+    "firebase-admin": "^14.5.1",
     "stripe": "^23.0.0"
   }
 }
