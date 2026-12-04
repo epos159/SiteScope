@@ -3,6 +3,7 @@ import axios from 'axios';
 import * as api from '../services/api';
 import { getFeatureCentroid } from '../utils/geo';
 import { inferCountyKey, getCountyDisplayName } from '../utils/county';
+import { trackSearchEvent } from '../utils/metaPixel';
 
 const initialState = {
   status: 'idle', // 'idle' | 'loading' | 'done' | 'error'
@@ -146,6 +147,7 @@ export function useSiteData() {
   const search = useCallback(async (address, match = null) => {
     if (!address?.trim()) return;
 
+    trackSearchEvent();
     const { signal, isStale, onLayerQuery } = beginSearch();
     setState({ ...initialState, status: 'loading' });
 
@@ -196,6 +198,7 @@ export function useSiteData() {
    */
   const searchByCoords = useCallback(async (lat, lng, countyKey, ownerLabel) => {
     const effectiveCountyKey = countyKey || inferCountyKey(lat, lng);
+    trackSearchEvent();
     const { signal, isStale, onLayerQuery } = beginSearch();
 
     setState(prev => ({
