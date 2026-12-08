@@ -115,7 +115,7 @@ function buildReportRows({ location, parcel, flood, soil, elevation, wetlands })
 
   if (wetlands && !wetlands.error) {
     pushSection('Wetlands', [
-      ['Present', wetlands.present ? 'Yes' : 'No'],
+      [wetlands.parcelChecked ? 'Mapped on Parcel' : 'Mapped Near Address', wetlands.present ? 'Yes' : 'No'],
       ['Feature Count', wetlands.count],
       ['Types', (wetlands.types || []).join('; ')],
       ['Total Acres', wetlands.totalAcres],
@@ -123,7 +123,7 @@ function buildReportRows({ location, parcel, flood, soil, elevation, wetlands })
         `Within ${wetlands.adjacentFt ?? 100} ft of Parcel`,
         wetlands.adjacent?.length
           ? wetlands.adjacent.map(w => `${w.type || 'Wetland'} (~${w.distanceFt} ft)`).join('; ')
-          : 'None',
+          : 'None mapped',
       ],
     ].filter(Boolean));
   }

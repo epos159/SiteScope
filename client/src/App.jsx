@@ -24,14 +24,14 @@ function getWetlandStatus({ wetlands, status, parcel }) {
   if (!wetlands) return status === 'loading' ? 'Loading…' : null;
   if (wetlands.error) return 'Unavailable — search again to retry';
   if (!wetlands.parcelChecked) {
-    return wetlands.present ? 'Near this address (no parcel boundary)' : 'None found near this address';
+    return wetlands.present ? 'Near this address (no parcel boundary)' : 'None mapped near this address';
   }
   if (wetlands.present) return 'Mapped on this parcel';
   const nearest = wetlands.adjacent?.[0];
   if (nearest) {
     return `Adjacent: ${nearest.type || 'Wetland'} about ${nearest.distanceFt} ft from lot line`;
   }
-  return `None within ${wetlands.adjacentFt ?? 100} ft of this parcel`;
+  return `None mapped within ${wetlands.adjacentFt ?? 100} ft of this parcel`;
 }
 
 export default function App() {

@@ -87,7 +87,7 @@ export default function SoilCard({ data, isLoading, onRetry }) {
                   <span className="field-value">
                     {unit.hydric
                       ? <span className="badge badge-warning">Yes</span>
-                      : <span className="badge badge-success">No</span>}
+                      : <span className="badge badge-neutral">No</span>}
                   </span>
                 </div>
 
