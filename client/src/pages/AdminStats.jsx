@@ -202,7 +202,7 @@ export default function AdminStats() {
               Refresh
             </button>
           )}
-          <a href="/" className="admin-link">&larr; Back to SiteScope</a>
+          <a href="/app" className="admin-link">&larr; Back to SiteScope</a>
         </div>
       </header>
       {state === 'loading' && stats && <p className="admin-note">Refreshing…</p>}

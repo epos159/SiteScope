@@ -11,6 +11,7 @@ import { useAuth } from './hooks/useAuth';
 import { useFreeSearches } from './hooks/useFreeSearches';
 import { SUPPORTED_COUNTIES } from './utils/county';
 import { DISCLAIMER_SHORT } from './constants/disclaimer';
+import { fetchDemoSnapshot, formatCapturedDate, DEMO_PLACE } from './utils/demo';
 import * as api from './services/api';
 import { getSessionToken } from './services/firebase';
 import './App.css';
@@ -34,9 +35,9 @@ function getWetlandStatus({ wetlands, status, parcel }) {
   return `None mapped within ${wetlands.adjacentFt ?? 100} ft of this parcel`;
 }
 
-export default function App() {
-  const { state, search, searchByCoords, cancelSearch, retryLayer } = useSiteData();
-  const { isAuthConfigured, user, sessionUid } = useAuth();
+export default function App({ initialIntent = null }) {
+  const { state, search, searchByCoords, cancelSearch, retryLayer, loadSnapshot } = useSiteData();
+  const { isAuthConfigured, user, sessionUid, initializing } = useAuth();
   const { remaining: localRemaining, recordSearch, hasSearched } = useFreeSearches();
   const mapRef = useRef(null);
   const dataPanelRef = useRef(null);
@@ -197,6 +198,29 @@ export default function App() {
     [user]
   );
 
+  const openDemo = useCallback(async () => {
+    try {
+      loadSnapshot(await fetchDemoSnapshot());
+      window.gtag?.('event', 'demo_view');
+    } catch (err) {
+      console.warn('[demo] could not load the demo report:', err.message);
+    }
+  }, [loadSnapshot]);
+
+  // Run what the landing page asked for, once. Searches wait for sign-in to
+  // settle so a signed-in subscriber isn't treated as a guest.
+  const intentHandledRef = useRef(false);
+  useEffect(() => {
+    if (!initialIntent || intentHandledRef.current) return;
+    if (initialIntent.type === 'demo') {
+      intentHandledRef.current = true;
+      openDemo();
+    } else if (initialIntent.type === 'search' && !initializing) {
+      intentHandledRef.current = true;
+      handleSearch(initialIntent.address, initialIntent.match);
+    }
+  }, [initialIntent, initializing, openDemo, handleSearch]);
+
   const handleAlternativeClick = useCallback(
     alternative => handleSearch(alternative.label, alternative),
     [handleSearch]
@@ -219,13 +243,13 @@ export default function App() {
     <div className="app">
       {/* ── Header ── */}
       <header className="app-header">
-        <div className="app-header-brand">
+        <a href="/" className="app-header-brand" aria-label="SiteScope home">
           <img
             src="/sitescope_logo.png"
             alt="SiteScope — Pre-Construction Site Research"
             className="app-header-logo-img"
           />
-        </div>
+        </a>
 
         <div className="app-header-search">
           <SearchBar
@@ -281,6 +305,14 @@ export default function App() {
         />
       )}
 
+      {state.demo && (
+        <div className="demo-banner" role="status">
+          <strong>Demo report:</strong> {DEMO_PLACE}, data captured{' '}
+          {formatCapturedDate(state.demo.capturedAt)}. Search any address above to run your own
+          {isGuest ? ' — your first 5 searches are free.' : '.'}
+        </div>
+      )}
+
       {/* ── Map ── */}
       <div className="app-map-section" ref={mapRef} id="map-section">
         <MapView
@@ -323,6 +355,9 @@ export default function App() {
               professionals before design, permitting, or bidding.
               {' '}<a href="/terms">Terms</a>
             </p>
+            <button type="button" className="app-empty-demo" onClick={openDemo}>
+              View a demo report
+            </button>
             <div className="app-empty-counties">
               {SUPPORTED_COUNTIES.map(name => (
                 <span key={name} className="badge badge-info">

@@ -15,6 +15,7 @@ const initialState = {
   elevation: null,
   wetlands: null,
   retrying: {},
+  demo: null, // { capturedAt } while a saved demo report is showing
 };
 
 const LAYER_FETCHERS = {
@@ -218,5 +219,24 @@ export function useSiteData() {
     await loadAllData({ lat, lng, countyKey: effectiveCountyKey }, setState, { signal, isStale, onLayerQuery });
   }, [beginSearch]);
 
-  return { state, search, searchByCoords, cancelSearch, retryLayer };
+  /**
+   * Show a saved report (the demo) without calling the server, so it never
+   * spends a free search, counts as a search, or loads the API.
+   */
+  const loadSnapshot = useCallback(({ capturedAt, state: saved }) => {
+    beginSearch();
+    setState({
+      ...initialState,
+      location: saved.location,
+      parcel: saved.parcel,
+      flood: saved.flood,
+      soil: saved.soil,
+      elevation: saved.elevation,
+      wetlands: saved.wetlands,
+      status: 'done',
+      demo: { capturedAt },
+    });
+  }, [beginSearch]);
+
+  return { state, search, searchByCoords, cancelSearch, retryLayer, loadSnapshot };
 }

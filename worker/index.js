@@ -29,9 +29,10 @@ export default {
 
     const response = await env.ASSETS.fetch(request);
 
-    // /admin/* pages live inside the single-page app, so there is no file for
-    // them. Hand back the app shell and let it draw the page.
-    if (response.status === 404 && pathname.startsWith('/admin')) {
+    // /app and /admin/* live inside the single-page app, so there is no file
+    // for them. Hand back the app shell and let it draw the page.
+    const isAppRoute = /^\/(app|admin)(\/|$)/.test(pathname);
+    if (response.status === 404 && isAppRoute) {
       return env.ASSETS.fetch(new Request(new URL('/', request.url), request));
     }
     return response;
