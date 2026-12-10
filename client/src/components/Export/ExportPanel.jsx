@@ -4,7 +4,7 @@ import { DISCLAIMER_FULL } from '../../constants/disclaimer';
 import { downloadDxf } from '../../services/api';
 import './ExportPanel.css';
 
-async function captureElement(el) {
+async function captureElement(el, options = {}) {
   const { default: html2canvas } = await import('html2canvas');
   return html2canvas(el, {
     useCORS: true,
@@ -12,6 +12,47 @@ async function captureElement(el) {
     scale: 2,
     backgroundColor: '#ffffff',
     logging: false,
+    ...options,
+  });
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const LEAFLET_SVG = '.leaflet-pane > svg';
+
+/**
+ * html2canvas misplaces Leaflet's vector layer (parcel, flood, wetlands, soils):
+ * it mishandles both the translated panes and the SVG's offset viewBox, so the
+ * shapes land away from the imagery. In the copy, lift each SVG out of the
+ * panes to where it really sits on screen and zero its viewBox.
+ */
+function measureLeafletSvgs(container) {
+  const origin = container.getBoundingClientRect();
+  return [...container.querySelectorAll(LEAFLET_SVG)].map(svg => {
+    const box = svg.getBoundingClientRect();
+    return { left: box.left - origin.left, top: box.top - origin.top };
+  });
+}
+
+function flattenLeafletSvgs(clonedContainer, boxes) {
+  [...clonedContainer.querySelectorAll(LEAFLET_SVG)].forEach((svg, index) => {
+    const box = boxes[index];
+    const [minX, minY, width, height] = (svg.getAttribute('viewBox') || '').split(/\s+/).map(Number);
+    if (!box || [minX, minY, width, height].some(Number.isNaN)) return;
+
+    const group = svg.ownerDocument.createElementNS(SVG_NS, 'g');
+    group.setAttribute('transform', `translate(${-minX} ${-minY})`);
+    while (svg.firstChild) group.appendChild(svg.firstChild);
+    svg.appendChild(group);
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+
+    Object.assign(svg.style, {
+      position: 'absolute',
+      transform: 'none',
+      left: `${box.left}px`,
+      top: `${box.top}px`,
+      zIndex: 450,
+    });
+    clonedContainer.appendChild(svg);
   });
 }
 
@@ -216,7 +257,17 @@ function drawTextSections(pdf, sections, { startY, pageH, pageW, margin, content
 async function captureMap(mapRef) {
   if (!mapRef?.current) return null;
   const mapEl = mapRef.current.querySelector('.map-container') || mapRef.current;
-  return captureElement(mapEl);
+  const findLeaflet = el => (el.matches('.leaflet-container') ? el : el.querySelector('.leaflet-container'));
+  const leafletEl = findLeaflet(mapEl);
+  if (!leafletEl) return captureElement(mapEl);
+
+  const svgBoxes = measureLeafletSvgs(leafletEl);
+  return captureElement(mapEl, {
+    onclone: (_doc, clonedMap) => {
+      const clonedLeaflet = findLeaflet(clonedMap);
+      if (clonedLeaflet) flattenLeafletSvgs(clonedLeaflet, svgBoxes);
+    },
+  });
 }
 
 async function exportPDF({
