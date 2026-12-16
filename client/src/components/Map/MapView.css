@@ -217,4 +217,13 @@
     right: 8px;
     min-width: 180px;
   }
+
+  .layer-control--collapsed {
+    min-width: 0;
+  }
+
+  .layer-control--collapsed .layer-control-header {
+    padding: 8px 10px;
+    gap: 6px;
+  }
 }

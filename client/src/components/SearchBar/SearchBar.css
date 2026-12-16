@@ -96,6 +96,21 @@
   background: var(--color-accent-dark);
 }
 
+@media (max-width: 640px) {
+  .search-bar-icon {
+    width: 28px;
+  }
+
+  .search-bar-btn {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .search-bar-input {
+    font-size: 13px;
+  }
+}
+
 .search-bar-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;

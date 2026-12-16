@@ -46,8 +46,14 @@ const LAYER_CONFIG = [
   },
 ];
 
+function isPhoneViewport() {
+  return typeof window !== 'undefined'
+    && window.matchMedia('(max-width: 640px)').matches;
+}
+
 export default function LayerControl({ layers, onToggle, onBasemap, layerNotes = {} }) {
-  const [collapsed, setCollapsed] = useState(false);
+  // Phones start collapsed so the panel doesn't cover half the map on first load.
+  const [collapsed, setCollapsed] = useState(isPhoneViewport);
 
   return (
     <div className={`layer-control ${collapsed ? 'layer-control--collapsed' : ''}`}>

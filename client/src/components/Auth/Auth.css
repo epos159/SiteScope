@@ -209,6 +209,14 @@
   cursor: pointer;
 }
 
+@media (max-width: 640px) {
+  .account-signin-btn {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+}
+
 .account-signin-btn:hover {
   background: rgba(255, 255, 255, 0.12);
 }

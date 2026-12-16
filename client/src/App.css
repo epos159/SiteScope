@@ -156,13 +156,39 @@
 
 /* ─── Responsive ──────────────────────────────────────────────── */
 @media (max-width: 640px) {
+  /* Two-row header: logo + account on top, full-width search below */
   .app-header {
-    padding: 0 16px;
-    gap: 10px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      'brand actions'
+      'search search';
+    align-items: center;
+    height: auto;
+    min-height: 62px;
+    padding: 8px 12px;
+    gap: 8px 10px;
+  }
+
+  .app-header-brand {
+    grid-area: brand;
   }
 
   .app-header-logo-img {
-    height: 34px;
+    height: 32px;
+  }
+
+  .app-header-search {
+    grid-area: search;
+    max-width: none;
+    width: 100%;
+    margin: 0;
+  }
+
+  .app-header-actions {
+    grid-area: actions;
+    justify-self: end;
+    gap: 6px;
   }
 
   .app-map-section {
